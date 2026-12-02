@@ -1,0 +1,20 @@
+# Copy to `config.local.yaml` (git-ignored) and edit. Anything here overrides
+# config.yaml: mappings merge, lists are replaced.
+
+profile:
+  name: "Your Real Name"
+  email: "you@yourdomain.com"
+  phone: "+44 0000 000000"
+  links:
+    - "https://github.com/your-handle"
+  headline: "Backend developer, five years, payments and APIs"
+  resume: "profiles/my_resume.md"     # keep your CV in profiles/ (git-ignored)
+  # Only skills your resume backs up. `python -m jobpipe doctor` checks.
+  skills: []
+
+# Example: look for a different role by replacing the searches entirely.
+# searches:
+#   - name: my-role
+#     keywords: ["backend developer", "python developer"]
+#     locations: ["London", "Remote"]
+#     visa: {needs_sponsorship: false}

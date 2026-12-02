@@ -1,0 +1,43 @@
+# --- secrets ---------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# --- personal data: never commit ------------------------------------------
+config.yaml
+config.yaml.bak*
+profiles/*
+!profiles/example_resume.md
+*.pdf
+*.docx
+out/
+data/
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.db
+*.user.js
+
+# --- Python ----------------------------------------------------------------
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+build/
+dist/
+.coverage
+htmlcov/
+
+# --- editors / OS ----------------------------------------------------------
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

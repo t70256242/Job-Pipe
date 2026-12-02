@@ -1,0 +1,701 @@
+# =============================================================================
+# jobpipe configuration: the ONE file that controls everything.
+#
+# `config.example.yaml` is the documented template that ships with the project.
+# Your own copy is `config.yaml` (git-ignored; create it with
+# `python -m jobpipe init`, or just open the control panel, which does it for
+# you). There is no second file and nothing is merged: what you see here is
+# exactly what runs.
+#
+# Easiest way to edit it:   python -m jobpipe ui
+#
+# HOW TO LOOK FOR DIFFERENT ROLES
+#   * Each entry under `searches:` is one role you are hunting for: its own
+#     keywords, locations, seniority, salary floor, remote mode and visa rules.
+#     Add as many as you like, switch each on or off with `enabled:`.
+#   * All roles are scored against the resume named in `profile.resume`.
+#   * For a field outside tech, set `vocabulary:` and `matching:` below, and
+#     choose sources that cover it (adzuna / jooble search broadly; the board
+#     sources only search the employers you list).
+#   * Secrets (API keys) never go in this file: put them in `.env`
+#     (see `.env.example`) and refer to them as ${NAME}.
+#
+# Values under `defaults` are inherited by every search; any search can
+# override them.
+# =============================================================================
+
+http:
+  # Identify yourself honestly. Some APIs (and every polite bot) want this.
+  user_agent: "jobpipe/0.1 (personal job search; replace-with-your-email@example.com)"
+  timeout: 20
+  retries: 2
+  # Sources hit different hosts, so they are fetched concurrently. Set to
+  # false for strictly sequential requests.
+  parallel: true
+  max_workers: 4
+
+paths:
+  db: data/jobs.sqlite
+  out: out
+  templates: templates
+
+# -----------------------------------------------------------------------------
+# Application tracking.
+# -----------------------------------------------------------------------------
+fetch:
+  # A full-feed source returning fewer than this share of its known listings is
+  # treated as an API glitch: closure marking is skipped rather than wiping the
+  # board.
+  close_guard_ratio: 0.5
+  close_guard_min: 10
+
+tracking:
+  # When you mark a job `applied`, schedule a follow-up this many days later.
+  # `python -m jobpipe followups` lists everything that is due.
+  follow_up_days: 7
+  # `python -m jobpipe prune` deletes listings closed at least this long ago.
+  # Jobs you have acted on are never pruned unless you pass --include-acted.
+  closed_retention_days: 30
+
+# -----------------------------------------------------------------------------
+# Your profile: used for scoring and for the generated application packets.
+# -----------------------------------------------------------------------------
+profile:
+  # Replace these with your own details.
+  name: "Your Name"
+  email: "you@example.com"
+  phone: ""
+  links: []
+  hiring_team: "Hiring Team"
+  # One honest line about you. Used in the CV brief's suggested summary.
+  headline: ""
+  # Point this at your CV to derive skills automatically (.md/.txt always work;
+  # .pdf needs pypdf, .docx needs python-docx). Check with: python -m jobpipe resume
+  resume: ""
+  # Extra vocabulary for resume parsing, e.g. "LookML", "dlt".
+  extra_skills: []
+  # Used when hooks.mode is `off`, and as a fallback everywhere else.
+  # $company and $title are substituted.
+  hook: >-
+    The $title role at $company lines up closely with the work I want to be
+    doing next, and I would like to help your team with it.
+  # Skills you want counted even if the resume parser misses them. These are
+  # written into cover letters and CV briefs as experience you HAVE, so list
+  # only what your resume can back up. `python -m jobpipe doctor` warns about
+  # any entry your resume never mentions.
+  skills: []
+
+# -----------------------------------------------------------------------------
+# Cover-letter hooks: the opening paragraph of each generated letter.
+#
+#   off      use profile.hook verbatim
+#   bank     first matching entry from hooks.bank, else profile.hook
+#   extract  quote the most relevant sentence from the posting (default)
+#   llm      ask an OpenAI-compatible endpoint, fall back to extract
+#
+# `extract` never invents anything: it either quotes the advert or names
+# technologies that literally appear in it. Generated hooks are cached in the
+# database; `python -m jobpipe hooks --refresh` regenerates them.
+# -----------------------------------------------------------------------------
+hooks:
+  mode: extract
+  bank:
+    - match: ["data engineer", "analytics engineer"]
+      text: >-
+        Your $title brief is the kind of platform work I want to be doing next.
+    - match: ["backend", "platform engineer"]
+      text: >-
+        Building the systems behind $company's product is exactly the kind of
+        engineering I want to spend my time on.
+  llm:
+    base_url: "https://api.openai.com/v1"
+    model: "gpt-4o-mini"
+    api_key: "${OPENAI_API_KEY}"
+    max_words: 35
+    temperature: 0.4
+
+# -----------------------------------------------------------------------------
+# Visa sponsorship detection.
+#
+# The classifier labels every listing as: sponsors | no_sponsorship | mixed |
+# unknown. What you do with those labels is set per search (see `visa:` below).
+# Extend the pattern lists if your market has different phrasing.
+# -----------------------------------------------------------------------------
+visa:
+  extra_positive: []
+  extra_negative: []
+
+# -----------------------------------------------------------------------------
+# Salary comparison.
+#
+# `salary_min` on a search is expressed in `currency` below. When a listing is
+# priced in another currency it is converted with these approximate rates; a
+# currency with no rate is not compared at all rather than guessed at.
+# -----------------------------------------------------------------------------
+salary:
+  currency: GBP
+  fx_rates:
+    GBP: 1.0
+    USD: 0.79
+    EUR: 0.85
+    CHF: 0.89
+
+# -----------------------------------------------------------------------------
+# Defaults inherited by every search.
+# -----------------------------------------------------------------------------
+defaults:
+  locations: ["United Kingdom", "UK", "London", "Manchester", "Remote", "Canary Wharf", "Edinburgh", "Leeds", "Birmingham", "Bristol", "Glasgow", "Sheffield", "Nottingham", "Cardiff", "Belfast", "Newcastle", "Reading", "Cambridge", "Oxford", "Milton Keynes", "Knutsford", "Swindon", "Southampton", "Brighton", "Liverpool"]
+  location_priority: ["London", "Manchester", "Canary Wharf"]
+  # Locations to reject outright, before the include list is considered.
+  # Single words match whole tokens ("us" won't fire inside "Australia"),
+  # multi-word entries match as substrings. Tune to the markets you can work in.
+  location_exclude:
+    - "united states"
+    - "usa"
+    - "us"
+    - "canada"
+    - "india"
+    - "australia"
+    - "singapore"
+    - "brazil"
+    - "latam"
+    - "latin america"
+    - "philippines"
+    # German boards write "Homeoffice" for remote; a UK search cannot use it.
+    - "homeoffice"
+    - "home-office"
+    # Non-UK Europe: a UK search that needs sponsorship cannot use these.
+    # Delete these lines if you would relocate.
+    - "germany"
+    - "france"
+    - "spain"
+    - "netherlands"
+    - "poland"
+    - "portugal"
+    - "ireland"
+    - "sweden"
+    - "switzerland"
+    - "denmark"
+    - "norway"
+    - "belgium"
+    - "austria"
+    - "italy"
+    - "san francisco"
+    - "new york"
+    - "nyc"
+    - "ny"
+    - "sf"
+    - "seattle"
+    - "chicago"
+    - "austin"
+    - "boston"
+    - "toronto"
+    - "vancouver"
+    - "berlin"
+    - "munich"
+    - "paris"
+    - "amsterdam"
+    - "dublin"
+    - "madrid"
+    - "barcelona"
+    - "warsaw"
+  # any | only | exclude
+  remote: any
+  salary_min: null
+  seniority_include: []
+  seniority_exclude: ["intern", "internship", "graduate", "placement", "apprentice"]
+  exclude_companies: []
+  exclude_title_keywords: ["unpaid", "commission only", "volunteer"]
+  extra_exclusions: []
+  # How strictly a listing title must relate to the keywords:
+  #   domain - a non-generic keyword word must appear ("data" from "data
+  #            engineer"); drops "Sales Engineer" and "Account Executive"
+  #   token  - any keyword word may appear (looser)
+  #   off    - no title check
+  title_filter: domain
+  max_results: 200
+  min_score: 40
+  visa:
+    # The one switch that matters: do you need the employer to sponsor a visa?
+    needs_sponsorship: true
+    # Keep listings that do not mention sponsorship at all?
+    allow_unknown: true
+    # Drop listings that explicitly say they cannot sponsor?
+    drop_explicit_refusals: true
+    # Multiplier on the visa weight (raise it to strongly prefer sponsors).
+    boost: 1.0
+
+# -----------------------------------------------------------------------------
+# Searches. Each becomes its own ranked list and its own packet folder.
+# -----------------------------------------------------------------------------
+searches:
+  # --- 1. Roles where you NEED sponsorship -----------------------------------
+  - name: uk-data-engineering
+    keywords:
+      - "data engineer"
+      - "data engineering"
+      - "analytics engineer"
+      - "data platform"
+      - "etl developer"
+    locations: ["United Kingdom", "UK", "London", "Manchester", "Remote", "Canary Wharf", "Edinburgh", "Leeds", "Birmingham", "Bristol", "Glasgow", "Sheffield", "Nottingham", "Cardiff", "Belfast", "Newcastle", "Reading", "Cambridge", "Oxford", "Milton Keynes", "Knutsford", "Swindon", "Southampton", "Brighton", "Liverpool"]
+    location_priority: ["London", "Manchester", "Canary Wharf"]
+    salary_min: null
+    visa:
+      needs_sponsorship: true
+      allow_unknown: true
+      drop_explicit_refusals: true
+      boost: 1.5
+    # Restrict to a subset of sources for this search (omit to use all enabled)
+    # sources: ["greenhouse", "lever", "remotive"]
+
+  # --- 2. Roles where you do NOT need sponsorship ----------------------------
+  # Nothing is filtered on sponsorship; refusals are not penalised, and the
+  # visa component is scored flat so it cannot distort the ranking.
+  - name: remote-no-sponsorship-needed
+    keywords:
+      - "data engineer"
+      - "backend engineer"
+      - "platform engineer"
+    locations: ["Remote", "UK", "United Kingdom", "Canary Wharf", "Edinburgh", "Leeds", "Birmingham", "Bristol", "Glasgow", "Sheffield", "Nottingham", "Cardiff", "Belfast", "Newcastle", "Reading", "Cambridge", "Oxford", "Milton Keynes", "Knutsford", "Swindon", "Southampton", "Brighton", "Liverpool"]
+    location_priority: ["London", "Manchester", "Canary Wharf"]
+    remote: only
+    visa:
+      needs_sponsorship: false
+
+  # --- 3. Senior/staff level only, sponsorship required ---------------------
+  - name: senior-uk-sponsored
+    keywords:
+      - "senior data engineer"
+      - "staff data engineer"
+      - "lead data engineer"
+    locations: ["United Kingdom", "London", "Remote", "Canary Wharf", "Edinburgh", "Leeds", "Birmingham", "Bristol", "Glasgow", "Sheffield", "Nottingham", "Cardiff", "Belfast", "Newcastle", "Reading", "Cambridge", "Oxford", "Milton Keynes", "Knutsford", "Swindon", "Southampton", "Brighton", "Liverpool"]
+    location_priority: ["London", "Manchester", "Canary Wharf"]
+    seniority_include: ["senior", "staff", "lead", "principal"]
+    min_score: 35
+    visa:
+      needs_sponsorship: true
+
+  # --- 4. Willing to relocate, but only where sponsorship is plausible ------
+  # No location filter at all. Explicit sponsors rank first (boost), but
+  # unstated listings are kept: most employers simply never mention it, and
+  # dropping them hides the majority of real opportunities.
+  - name: sponsored-anywhere
+    keywords:
+      - "data engineer"
+      - "analytics engineer"
+      - "data platform engineer"
+    locations: []
+    # Must also clear the inherited exclusions, or the market filter still bites.
+    location_exclude: []
+    salary_min: null
+    min_score: 30
+    visa:
+      needs_sponsorship: true
+      allow_unknown: true
+      drop_explicit_refusals: true
+      boost: 2.0
+
+  # --- 5. Internships, placements and graduate programmes ------------------  # `seniority_exclude: []` clears the inherited intern/graduate filter; the
+  # rest is deliberately loose because there are far fewer of these adverts.
+  - name: internships
+    keywords:
+      - "intern"
+      - "internship"
+      - "summer intern"
+      - "summer analyst"
+      - "industrial placement"
+      - "placement year"
+      - "graduate"
+      - "trainee"
+      - "apprentice"
+    locations: ["United Kingdom", "London", "Remote", "Canary Wharf", "Edinburgh", "Leeds", "Birmingham", "Bristol", "Glasgow", "Sheffield", "Nottingham", "Cardiff", "Belfast", "Newcastle", "Reading", "Cambridge", "Oxford", "Milton Keynes", "Knutsford", "Swindon", "Southampton", "Brighton", "Liverpool"]
+    location_priority: ["London", "Manchester", "Canary Wharf"]
+    seniority_exclude: []
+    salary_min: null
+    min_score: 20
+    title_filter: domain
+    visa:
+      needs_sponsorship: true
+      allow_unknown: true
+      drop_explicit_refusals: true
+      boost: 1.0
+
+  # --- 6. Adjacent data roles ----------------------------------------------
+  # "Any job that pays well" includes analytics and BI work, not only
+  # engineering titles. Inherits the full UK city list from `defaults`.
+  - name: uk-data-adjacent
+    keywords:
+      - "data analyst"
+      - "bi developer"
+      - "data architect"
+      - "data scientist"
+      - "insights analyst"
+      - "analytics consultant"
+    min_score: 35
+    visa:
+      needs_sponsorship: true
+      allow_unknown: true
+      drop_explicit_refusals: true
+      boost: 1.0
+
+  # ===========================================================================
+  # TEMPLATES FOR OTHER FIELDS. Copy one up into the active list above, or flip
+  # `enabled` to true. Each is parked so nothing runs until you choose it.
+  # Pair with `vocabulary:` (above) and sources that cover the field.
+  # ===========================================================================
+  - name: template-software-engineer
+    enabled: false
+    keywords: ["software engineer", "backend developer", "full stack developer", "python developer"]
+    visa: {needs_sponsorship: false}
+
+  - name: template-nursing-healthcare
+    enabled: false
+    keywords: ["registered nurse", "staff nurse", "healthcare assistant", "clinical support worker"]
+    seniority_exclude: ["intern", "placement"]
+    title_filter: token
+    visa: {needs_sponsorship: true, allow_unknown: true, drop_explicit_refusals: true, boost: 1.5}
+
+  - name: template-marketing
+    enabled: false
+    keywords: ["marketing manager", "digital marketing", "content marketing", "seo specialist"]
+    visa: {needs_sponsorship: false}
+
+  - name: template-finance-accounting
+    enabled: false
+    keywords: ["accountant", "financial analyst", "management accountant", "audit associate"]
+    visa: {needs_sponsorship: false}
+
+  - name: template-teaching
+    enabled: false
+    keywords: ["secondary teacher", "teaching assistant", "maths teacher", "science teacher"]
+    title_filter: token
+    visa: {needs_sponsorship: true, allow_unknown: true, drop_explicit_refusals: true}
+
+  - name: template-any-remote
+    enabled: false
+    keywords: ["your job title here"]
+    remote: only
+    locations: []
+    location_exclude: []
+    visa: {needs_sponsorship: false}
+
+# -----------------------------------------------------------------------------
+# Field vocabulary: what counts as a "skill" when reading your resume and the
+# adverts. The built-in list is tech-flavoured (Python, AWS, Docker, ...). For
+# another field, replace it with your own terms, e.g. nursing:
+#
+#   vocabulary:
+#     replace_builtin: true
+#     terms: ["Triage", "Cannulation", "Safeguarding", "NMC", "Medication administration"]
+# -----------------------------------------------------------------------------
+vocabulary:
+  replace_builtin: false
+  terms: []
+
+# -----------------------------------------------------------------------------
+# Title matching. With `title_filter: domain`, a listing title must contain a
+# word from your keywords that is not merely generic ("senior", "engineer",
+# "manager"). Add words that are generic in YOUR field so they don't count as
+# a match on their own.
+# -----------------------------------------------------------------------------
+matching:
+  generic_title_words: []
+  replace_generic_title_words: false
+
+# -----------------------------------------------------------------------------
+# Scoring. Components are 0..1 and weighted; the result is rescaled to 0..100.
+# -----------------------------------------------------------------------------
+scoring:
+  recency_window_days: 42
+  # Raw cosine sits around 0.03-0.15 for a short profile against a full advert;
+  # this maps that range onto 0..1 for weighting (clipped at 1.0).
+  similarity_scale: 6.0
+  weights:
+    title: 35
+    skills: 15
+    # TF-IDF cosine between your profile document and the advert.
+    # Set to 0 to disable (and skip the computation).
+    similarity: 20
+    recency: 10
+    location: 10
+    visa: 10
+    # Licensed-sponsor status from the imported register. Set to 0 to ignore it.
+    sponsor: 10
+
+# -----------------------------------------------------------------------------
+# Sources.
+#
+# Keyword sources     : remotive, arbeitnow, remoteok, adzuna, jooble, usajobs
+# Company board sources: greenhouse, lever, workable, smartrecruiters
+#   -> give these a `companies:` watchlist of board tokens, taken from the
+#      company's careers URL (e.g. boards.greenhouse.io/<token>).
+#
+# Keyed sources read their credentials from environment variables, so no
+# secrets live in this file.
+# -----------------------------------------------------------------------------
+sources:
+  remotive:
+    enabled: true
+
+  arbeitnow:
+    enabled: true
+    pages: 3
+
+  remoteok:
+    enabled: true
+
+  greenhouse:
+    enabled: true
+    # Board tokens, e.g. boards.greenhouse.io/<token>
+    # Verified live with `python -m jobpipe validate` on 2026-11-28.
+    companies:
+      # UK / Europe
+      - monzo            # ~56
+      - deliveroo        # ~197
+      - wise             # ~18
+      - tide             # ~94
+      - gocardless       # ~23
+      - cleo             # ~15
+      - sumup            # ~338
+      - n26              # ~27
+      - wolt             # ~183
+      - contentful       # ~49
+      - canonical        # ~319
+      # UK-based AI (verified licensed sponsors where noted)
+      - anthropic        # ~634
+      - graphcore        # ~183
+      - polyai           # ~11
+      # data infrastructure and analytics
+      - fivetran         # ~200
+      - elastic          # ~376
+      - mongodb          # ~424
+      - starburst        # ~36
+      - neo4j            # ~59
+      - mixpanel         # ~41
+      - launchdarkly     # ~35
+      - airtable         # ~7
+      - circleci         # ~15
+      - vercel           # ~85
+      # international, with London offices
+      - stripe           # ~771
+      - figma            # ~140
+      - datadog          # ~390
+      - databricks       # ~889
+      - gitlab           # ~244
+      - cloudflare       # ~532
+      - twilio           # ~114
+      - okta             # ~360
+      - asana            # ~107
+    # Store everything the board returns; filtering happens at rank time.
+    prefilter: false
+    # 33 boards × large payloads: 3 workers takes ~40 min, 6 roughly halves
+    # it. The API is CDN-backed and we back off on 429.
+    workers: 6
+    delay: 0.5
+
+  lever:
+    enabled: true
+    companies:
+      - spotify          # ~98
+      - palantir         # ~305
+    prefilter: false
+    workers: 3
+    delay: 0.5
+
+  workable:
+    # No companies yet: enable once you add tokens (apply.workable.com/<token>).
+    enabled: false
+    companies: []
+    prefilter: false
+    delay: 0.5
+
+  smartrecruiters:
+    # No companies yet: enable once you add tokens (jobs.smartrecruiters.com/<token>).
+    enabled: false
+    companies: []
+    prefilter: false
+    details: false          # true = one extra request per posting (slower)
+    delay: 0.5
+
+  ashby:
+    enabled: true
+    # Ashby's public job board API: one request per organisation.
+    # Verified with: python -m jobpipe validate --probe ashby:wayve
+    companies:
+      - org: wayve
+        name: Wayve            # ~151
+      - org: elevenlabs
+        name: ElevenLabs       # ~108
+      - org: faculty
+        name: Faculty          # ~92
+      - org: quantexa
+        name: Quantexa         # ~58
+      - org: trainline
+        name: Trainline        # ~38
+      - org: synthesia
+        name: Synthesia        # ~22
+      - org: paddle
+        name: Paddle           # ~13
+      - org: deliveroo
+        name: Deliveroo        # ~12
+      - org: marshmallow
+        name: Marshmallow      # ~5
+      - org: improbable
+        name: Improbable       # ~4
+      # second wave, verified live
+      - org: cohere
+        name: Cohere           # ~122
+      - org: lovable
+        name: Lovable          # ~78
+      - org: n8n
+        name: n8n              # ~77
+      - org: lendable
+        name: Lendable         # ~60
+      - org: sentry
+        name: Sentry           # ~40
+      - org: incident
+        name: Incident         # ~32
+      - org: linear
+        name: Linear           # ~30
+      - org: attio
+        name: Attio            # ~22
+      - org: multiverse
+        name: Multiverse       # ~21
+      - org: moneybox
+        name: Moneybox         # ~18
+      - org: zilch
+        name: Zilch            # ~17
+      - org: posthog
+        name: PostHog          # ~9
+      - org: freetrade
+        name: Freetrade        # ~6
+      - org: plain
+        name: Plain            # ~6
+      - org: beamery
+        name: Beamery          # ~5
+      - org: truelayer
+        name: TrueLayer        # ~5
+      - org: griffin
+        name: Griffin          # ~4
+      - org: tractable
+        name: Tractable        # ~2
+      # third wave, verified live
+      - org: legora
+        name: Legora           # ~333
+      - org: perplexity
+        name: Perplexity       # ~150
+      - org: langchain
+        name: LangChain        # ~100
+      - org: supabase
+        name: Supabase         # ~82
+      - org: render
+        name: Render           # ~39
+      - org: sanity
+        name: Sanity           # ~32
+      - org: workos
+        name: WorkOS           # ~26
+      - org: resend
+        name: Resend           # ~11
+      - org: pinecone
+        name: Pinecone         # ~8
+      - org: railway
+        name: Railway          # ~7
+      - org: mintlify
+        name: Mintlify         # ~5
+      - org: speakeasy
+        name: Speakeasy        # ~5
+      - org: poolside
+        name: Poolside         # ~4
+      - org: gitbook
+        name: GitBook          # ~3
+      - org: weaviate
+        name: Weaviate         # ~2
+      - org: buffer
+        name: Buffer           # ~2
+      - org: clerk
+        name: Clerk            # ~2
+      - org: neon
+        name: Neon             # ~1
+      # fourth wave, verified live
+      - org: sierra
+        name: Sierra           # ~203
+      - org: decagon
+        name: Decagon          # ~101
+      - org: modal
+        name: Modal            # ~53
+      - org: writer
+        name: Writer           # ~45
+      - org: parloa
+        name: Parloa           # ~39
+      - org: anyscale
+        name: Anyscale         # ~24
+      - org: gamma
+        name: Gamma            # ~19
+      - org: speechmatics
+        name: Speechmatics     # ~9
+      - org: runway
+        name: Runway           # ~3
+    prefilter: false
+    delay: 0.3
+
+  workday:
+    enabled: true
+    # Workday powers most large UK employers. Each entry is a tenant + site
+    # taken from the careers URL: {tenant}.wd3.myworkdayjobs.com/{site}
+    # Verified with: python -m jobpipe validate --probe workday:astrazeneca/Careers
+    companies:
+      - tenant: astrazeneca
+        site: Careers
+        name: AstraZeneca      # ~675 postings
+      - tenant: sky
+        site: Sky_Careers
+        name: Sky              # ~13 postings
+      - tenant: barclays
+        site: External_Career_Site_Barclays
+        name: Barclays         # ~628 postings
+      - tenant: pwc
+        site: CRM_Experienced_Careers_Site
+        name: PwC              # ~1801 postings
+      - tenant: gsk
+        site: GSKCareers
+        wd: wd5
+        name: GSK              # ~843 postings
+      - tenant: rollsroyce
+        site: Intern_Graduate
+        name: Rolls-Royce      # ~102 postings (interns and graduates)
+      - tenant: unilever
+        site: UK_TemporaryWorkersite
+        name: Unilever         # ~10 postings
+      - tenant: santander
+        site: santandercareers
+        name: Santander        # ~1049 postings
+      - tenant: lbg
+        site: lbg_Careers
+        name: Lloyds Banking Group   # ~109 postings
+      - tenant: lbg
+        site: LBG_HigherApprenticeCareers
+        name: Lloyds Banking Group   # ~23 apprentice postings
+    # 20 postings per page. 100 pages covers every site we watch (PwC is the
+    # largest at ~1800); paging is cheap, descriptions are not.
+    pages: 100
+    detail_cap: 200            # description fetches per company, relevance-first
+    # Store every posting; rank filters on title. Keeps the source
+    # search-independent so it is fetched once per run.
+    prefilter: false
+    delay: 0.4
+
+  adzuna:
+    enabled: false
+    app_id: "${ADZUNA_APP_ID}"
+    app_key: "${ADZUNA_APP_KEY}"
+    country: gb
+    pages: 2
+
+  jooble:
+    enabled: false
+    api_key: "${JOOBLE_API_KEY}"
+
+  usajobs:
+    enabled: false
+    api_key: "${USAJOBS_API_KEY}"
+    email: "${USAJOBS_EMAIL}"

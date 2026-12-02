@@ -1,0 +1,5 @@
+# Dependencies for jobpipe
+PyYAML>=5.4
+requests>=2.25
+# Optional: keeps your comments in config.yaml when the control panel saves a form.
+ruamel.yaml>=0.17
